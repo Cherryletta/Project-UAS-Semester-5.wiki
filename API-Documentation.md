@@ -1,658 +1,894 @@
-# Dokumentasi API SanctumLab
+# Dokumentasi REST API Belajarin
 
-## Base URL
+Profil Belajar Siswa: Aplikasi Mobile Pemetaan Kecenderungan Belajar dan Fokus Pembelajaran Berbasis Machine Learning
 
-Untuk server pengembangan Laravel:
-
-```text
-http://localhost:8000
-```
-
-Semua URL contoh di bawah menggunakan base URL tersebut. Kirim header berikut untuk endpoint yang menerima atau mengembalikan JSON:
-
-```http
-Accept: application/json
-Content-Type: application/json
-```
-
-## Autentikasi
-
-Endpoint yang dilindungi menggunakan Laravel Sanctum melalui header Bearer token:
-
-```http
-Authorization: Bearer <access_token>
-```
-
-Token diperoleh dari respons `POST /api/register` atau `POST /api/login`. Jika token tidak ada, tidak valid, atau dicabut, API mengembalikan HTTP `401 Unauthorized`.
+Mata Kuliah Integrasi Sistem | Kelompok JKW48 | Laravel, Sanctum, JSON
 
 ---
 
-# 1. Registrasi
+## 1. Informasi Umum
 
-## `POST /api/register`
+| Item | Keterangan |
+|---|---|
+| Base URL (pengembangan) | `http://localhost:8000` |
+| Prefix | `/api` |
+| Format data | JSON |
+| Autentikasi | Laravel Sanctum (Bearer token) |
+| Hak akses | Dua role: `siswa` dan `guru` |
 
-Membuat akun baru dan langsung mengeluarkan personal access token.
+### Header standar
 
-### Akses
+| Header | Nilai | Keterangan |
+|---|---|---|
+| `Accept` | `application/json` | Wajib di semua request |
+| `Content-Type` | `application/json` | Wajib jika request memiliki body |
+| `Authorization` | `Bearer {token}` | Wajib di semua endpoint kecuali register dan login |
 
-- Autentikasi: tidak diperlukan
-- Header: `Accept: application/json`, `Content-Type: application/json`
-- Body:
+### Format respons
 
-| Field | Tipe | Wajib | Aturan |
-|---|---|---:|---|
-| `name` | string | Ya | Maksimal 255 karakter |
-| `email` | string | Ya | Format email, maksimal 255 karakter, unik |
-| `password` | string | Ya | Minimal 8 karakter |
-
-### Contoh request
-
-```http
-POST http://localhost:8000/api/register
-Accept: application/json
-Content-Type: application/json
-
-{
-  "name": "Pengguna A",
-  "email": "a@lab.test",
-  "password": "BelajarLab!2026"
-}
-```
-
-### Respons sukses
-
-Status: `201 Created`
+Respons sukses:
 
 ```json
 {
+  "success": true,
+  "message": "Pesan keberhasilan",
+  "data": {}
+}
+```
+
+Respons gagal:
+
+```json
+{
+  "success": false,
+  "message": "Pesan kesalahan",
+  "errors": {
+    "nama_field": ["Detail kesalahan validasi"]
+  }
+}
+```
+
+Field `errors` hanya muncul pada kesalahan validasi (422).
+
+### Kode status HTTP yang digunakan
+
+| Kode | Arti |
+|---|---|
+| 200 | Permintaan berhasil |
+| 201 | Data berhasil dibuat |
+| 401 | Belum login atau token tidak valid |
+| 403 | Role tidak sesuai atau data milik pengguna lain |
+| 404 | Data tidak ditemukan |
+| 422 | Validasi gagal |
+| 429 | Terlalu banyak percobaan (rate limiting) |
+| 503 | Layanan Machine Learning tidak tersedia |
+
+---
+
+## 2. Ringkasan Endpoint
+
+| No | Method | Path | Fungsi | Akses |
+|---|---|---|---|---|
+| 1 | POST | `/api/register` | Mendaftarkan akun siswa | Publik |
+| 2 | POST | `/api/login` | Login dan menerbitkan token | Publik |
+| 3 | POST | `/api/logout` | Menghapus token (logout) | Siswa, Guru |
+| 4 | GET | `/api/user` | Mengambil profil pengguna yang login | Siswa, Guru |
+| 5 | GET | `/api/scores` | Riwayat nilai milik siswa | Siswa |
+| 6 | POST | `/api/scores` | Menambahkan nilai | Siswa |
+| 7 | GET | `/api/scores/{id}` | Detail satu data nilai | Siswa (pemilik) |
+| 8 | PUT | `/api/scores/{id}` | Memperbarui nilai | Siswa (pemilik) |
+| 9 | DELETE | `/api/scores/{id}` | Menghapus nilai | Siswa (pemilik) |
+| 10 | POST | `/api/predictions` | Meminta analisis profil belajar dan menyimpan hasilnya | Siswa |
+| 11 | GET | `/api/predictions` | Riwayat hasil analisis | Siswa |
+| 12 | GET | `/api/predictions/{id}` | Detail satu hasil analisis | Siswa (pemilik) |
+| 13 | GET | `/api/recommendations` | Daftar saran belajar | Siswa, Guru |
+| 14 | GET | `/api/teacher/students` | Daftar siswa di kelas guru beserta hasil terakhir | Guru |
+| 15 | GET | `/api/teacher/summary` | Ringkasan tipe dan fokus belajar per kelas | Guru |
+
+Endpoint internal (tidak publik): `POST {ML_URL}/predict`, dijelaskan pada bagian 8.
+
+---
+
+## 3. Autentikasi
+
+### 3.1 Register
+
+**POST** `/api/register`
+
+**Fungsi:** mendaftarkan akun baru dengan role siswa.
+
+**Akses:** publik (tanpa token).
+
+**Input (body JSON):**
+
+| Field | Tipe | Wajib | Aturan validasi |
+|---|---|---|---|
+| `name` | string | Ya | Wajib diisi |
+| `email` | string | Ya | Format email valid dan belum terdaftar |
+| `password` | string | Ya | Wajib diisi, harus sama dengan `password_confirmation` |
+| `password_confirmation` | string | Ya | Harus sama dengan `password` |
+
+**Contoh request:**
+
+```bash
+curl -X POST http://localhost:8000/api/register \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Andi Pratama",
+    "email": "andi@mail.com",
+    "password": "rahasia123",
+    "password_confirmation": "rahasia123"
+  }'
+```
+
+**Respons sukses: 201 Created**
+
+```json
+{
+  "success": true,
+  "message": "Registrasi berhasil",
   "data": {
     "id": 1,
-    "name": "Pengguna A",
-    "email": "a@lab.test",
-    "email_verified_at": null,
-    "created_at": "2026-11-30T12:21:09.000000Z",
-    "updated_at": "2026-11-30T12:21:09.000000Z"
-  },
-  "access_token": "1|contohPlainTextToken",
-  "token_type": "Bearer"
+    "name": "Andi Pratama",
+    "email": "andi@mail.com",
+    "role": "siswa"
+  }
 }
 ```
 
-### Respons gagal
+**Respons gagal:**
 
-| Pemicu | Status | Pesan/field dikenali | Cara memperbaiki |
-|---|---:|---|---|
-| Salah satu field wajib tidak dikirim | `422` | Field berada di objek `errors` | Isi `name`, `email`, dan `password` |
-| Format email salah | `422` | `errors.email` | Gunakan format email yang valid |
-| Email sudah terdaftar | `422` | `errors.email` | Gunakan email lain atau lakukan login |
-| Password kurang dari 8 karakter | `422` | `errors.password` | Gunakan password minimal 8 karakter |
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 422 | Email sudah dipakai | `errors.email`: "Email sudah terdaftar" | Gunakan email lain |
+| 422 | Format email salah | `errors.email`: "Format email tidak valid" | Periksa penulisan email |
+| 422 | Konfirmasi password tidak sama | `errors.password`: "Konfirmasi password tidak cocok" | Samakan `password` dan `password_confirmation` |
+| 422 | Field wajib kosong | `errors.name`: "Nama wajib diisi" | Lengkapi seluruh field |
 
-Contoh respons validasi:
+Contoh body gagal (422):
 
 ```json
 {
-  "message": "The email field must be a valid email address. (and 1 more error)",
+  "success": false,
+  "message": "Validasi gagal",
   "errors": {
-    "email": [
-      "The email field must be a valid email address."
-    ],
-    "password": [
-      "The password field must be at least 8 characters."
-    ]
+    "email": ["Email sudah terdaftar"]
   }
 }
 ```
 
 ---
 
-# 2. Login
+### 3.2 Login
 
-## `POST /api/login`
+**POST** `/api/login`
 
-Memvalidasi kredensial dan mengeluarkan personal access token baru.
+**Fungsi:** memverifikasi kredensial dan menerbitkan token Sanctum.
 
-### Akses
+**Akses:** publik. Dibatasi rate limiting.
 
-- Autentikasi: tidak diperlukan
-- Header: `Accept: application/json`, `Content-Type: application/json`
-- Body:
+**Input (body JSON):**
 
-| Field | Tipe | Wajib | Aturan |
-|---|---|---:|---|
-| `email` | string | Ya | Format email |
-| `password` | string | Ya | String |
+| Field | Tipe | Wajib | Aturan validasi |
+|---|---|---|---|
+| `email` | string | Ya | Format email valid |
+| `password` | string | Ya | Wajib diisi |
 
-### Contoh request
+**Contoh request:**
 
-```http
-POST http://localhost:8000/api/login
-Accept: application/json
-Content-Type: application/json
-
-{
-  "email": "a@lab.test",
-  "password": "BelajarLab!2026"
-}
+```bash
+curl -X POST http://localhost:8000/api/login \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "andi@mail.com",
+    "password": "rahasia123"
+  }'
 ```
 
-### Respons sukses
-
-Status: `200 OK`
+**Respons sukses: 200 OK**
 
 ```json
 {
-  "message": "Login berhasil.",
-  "access_token": "2|contohPlainTextToken",
-  "token_type": "Bearer"
-}
-```
-
-### Respons gagal
-
-| Pemicu | Status | Pesan dikenali | Cara memperbaiki |
-|---|---:|---|---|
-| Email/password tidak dikirim atau email tidak valid | `422` | Detail ada di `errors` | Kirim email dan password yang valid |
-| Email atau password salah | `401` | `{"message":"Kredensial salah."}` | Periksa email dan password |
-
----
-
-# 3. Pengguna Saat Ini
-
-## `GET /api/user`
-
-Mengambil data akun yang diidentifikasi oleh Bearer token saat ini.
-
-### Akses
-
-- Autentikasi: wajib
-- Header: `Authorization: Bearer <access_token>`
-
-### Contoh request
-
-```http
-GET http://localhost:8000/api/user
-Accept: application/json
-Authorization: Bearer 2|contohPlainTextToken
-```
-
-### Respons sukses
-
-Status: `200 OK`
-
-```json
-{
-  "id": 1,
-  "name": "Pengguna A",
-  "email": "a@lab.test",
-  "email_verified_at": null,
-  "created_at": "2026-11-30T12:21:09.000000Z",
-  "updated_at": "2026-11-30T12:21:09.000000Z"
-}
-```
-
-### Respons gagal
-
-Status: `401 Unauthorized`
-
-```json
-{
-  "message": "Unauthenticated."
-}
-```
-
-Perbaiki dengan login ulang atau kirim token yang belum dicabut pada header `Authorization`.
-
----
-
-# 4. Logout
-
-## `POST /api/logout`
-
-Mencabut seluruh personal access token milik pengguna saat ini.
-
-### Akses
-
-- Autentikasi: wajib
-- Header: `Authorization: Bearer <access_token>`
-- Body: tidak diperlukan
-
-### Contoh request
-
-```http
-POST http://localhost:8000/api/logout
-Accept: application/json
-Authorization: Bearer 2|contohPlainTextToken
-```
-
-### Respons sukses
-
-Status: `200 OK`
-
-```json
-{
-  "message": "Semua token akun dicabut."
-}
-```
-
-### Respons gagal
-
-- `401 Unauthorized`: token tidak dikirim, salah, kedaluwarsa, atau sudah dicabut. Login ulang untuk memperoleh token baru.
-
----
-
-# 5. Postingan
-
-Semua endpoint postingan dilindungi middleware Sanctum.
-
-## 5.1 Daftar Postingan
-
-## `GET /api/posts`
-
-Menampilkan semua postingan, diurutkan dari yang terbaru.
-
-### Akses
-
-- Autentikasi: wajib
-- Header: `Authorization: Bearer <access_token>`
-- Parameter: tidak ada
-
-### Contoh request
-
-```http
-GET http://localhost:8000/api/posts
-Accept: application/json
-Authorization: Bearer 2|contohPlainTextToken
-```
-
-### Respons sukses
-
-Status: `200 OK`
-
-```json
-{
-  "data": [
-    {
+  "success": true,
+  "message": "Login berhasil",
+  "data": {
+    "user": {
       "id": 1,
-      "title": "Pengumuman Laboratorium",
-      "content": "Laboratorium ditutup sementara pada akhir pekan.",
-      "slug": "pengumuman-laboratorium",
-      "status": 1,
-      "created_at": "2026-11-30T12:21:09.000000Z",
-      "updated_at": "2026-11-30T12:21:09.000000Z"
-    }
-  ],
-  "message": "Daftar postingan.",
-  "success": true
-}
-```
-
-## 5.2 Detail Postingan
-
-## `GET /api/posts/{post}`
-
-Menampilkan satu postingan berdasarkan ID.
-
-### Akses
-
-- Autentikasi: wajib
-- Parameter path:
-
-| Parameter | Tipe | Keterangan |
-|---|---|---|
-| `post` | integer | ID postingan |
-
-### Contoh request
-
-```http
-GET http://localhost:8000/api/posts/1
-Accept: application/json
-Authorization: Bearer 2|contohPlainTextToken
-```
-
-### Respons sukses
-
-Status: `200 OK`
-
-```json
-{
-  "data": {
-    "id": 1,
-    "title": "Pengumuman Laboratorium",
-    "content": "Laboratorium ditutup sementara pada akhir pekan.",
-    "slug": "pengumuman-laboratorium",
-    "status": 1,
-    "created_at": "2026-11-30T12:21:09.000000Z",
-    "updated_at": "2026-11-30T12:21:09.000000Z"
-  },
-  "message": "Detail postingan.",
-  "success": true
-}
-```
-
-### Respons gagal
-
-- `404 Not Found`: tidak ada postingan dengan ID pada parameter `post`. Periksa ID atau ambil daftar postingan terlebih dahulu.
-- `401 Unauthorized`: token tidak dikirim atau tidak valid.
-
----
-
-## 5.3 Membuat Postingan
-
-## `POST /api/posts`
-
-Membuat postingan baru. Slug dibuat otomatis dari `title`.
-
-### Akses
-
-- Autentikasi: wajib
-- Body:
-
-| Field | Tipe | Wajib | Aturan |
-|---|---|---:|---|
-| `title` | string | Ya | Maksimal 155 karakter |
-| `content` | string | Ya | String |
-| `status` | integer | Ya | Hanya `0` atau `1` |
-
-Contoh status: `0` = tidak aktif/draft; `1` = aktif/published, sesuai validasi integer dan nilai yang diterima.
-
-### Contoh request
-
-```http
-POST http://localhost:8000/api/posts
-Accept: application/json
-Content-Type: application/json
-Authorization: Bearer 2|contohPlainTextToken
-
-{
-  "title": "Pengumuman Laboratorium",
-  "content": "Laboratorium ditutup sementara pada akhir pekan.",
-  "status": 1
-}
-```
-
-### Respons sukses
-
-Status: `201 Created`
-
-```json
-{
-  "data": {
-    "id": 1,
-    "title": "Pengumuman Laboratorium",
-    "content": "Laboratorium ditutup sementara pada akhir pekan.",
-    "slug": "pengumuman-laboratorium",
-    "status": 1,
-    "created_at": "2026-11-30T12:21:09.000000Z",
-    "updated_at": "2026-11-30T12:21:09.000000Z"
-  },
-  "message": "Post dibuat.",
-  "success": true
-}
-```
-
-### Respons gagal
-
-Status: `422 Unprocessable Entity`
-
-```json
-{
-  "message": "The title field is required.",
-  "errors": {
-    "title": [
-      "The title field is required."
-    ],
-    "content": [
-      "The content field is required."
-    ],
-    "status": [
-      "The status field is required."
-    ]
+      "name": "Andi Pratama",
+      "email": "andi@mail.com",
+      "role": "siswa"
+    },
+    "token": "1|AbCdEfGhIjKlMnOp",
+    "token_type": "Bearer"
   }
 }
 ```
 
-- `title`: wajib dan maksimal 155 karakter.
-- `content`: wajib dan harus berupa string.
-- `status`: wajib, berupa integer, serta hanya boleh `0` atau `1`.
+Simpan nilai `token` dan kirim pada header `Authorization: Bearer {token}` untuk endpoint lain.
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Email atau password salah | "Email atau password salah" | Periksa kembali kredensial |
+| 422 | Email tidak berformat email atau password kosong | "Validasi gagal" | Isi email valid dan password |
+| 429 | Percobaan login melebihi batas | "Terlalu banyak percobaan login. Coba lagi beberapa saat" | Tunggu hingga batas waktu berakhir |
 
 ---
 
-## 5.4 Mengubah Postingan
+### 3.3 Logout
 
-## `PUT /api/posts/{post}` atau `PATCH /api/posts/{post}`
+**POST** `/api/logout`
 
-Memperbarui seluruh atau sebagian field postingan.
+**Fungsi:** menghapus token yang sedang dipakai sehingga sesi berakhir.
 
-Meskipun route mendukung PATCH dan PUT, controller mewajibkan `title`, `content`, dan `status` pada setiap request pembaruan.
+**Akses:** wajib login (siswa dan guru).
 
-### Akses
+**Input:** header `Authorization`. Tanpa body.
 
-- Autentikasi: wajib
-- Parameter path:
+**Contoh request:**
 
-| Parameter | Tipe | Keterangan |
-|---|---|---|
-| `post` | integer | ID postingan |
-
-- Body: `title`, `content`, dan `status` wajib, dengan aturan yang sama seperti pembuatan.
-
-### Contoh request
-
-```http
-PATCH http://localhost:8000/api/posts/1
-Accept: application/json
-Content-Type: application/json
-Authorization: Bearer 2|contohPlainTextToken
-
-{
-  "title": "Pengumuman Laboratorium Terbaru",
-  "content": "Laboratorium dibuka kembali mulai Senin.",
-  "status": 1
-}
+```bash
+curl -X POST http://localhost:8000/api/logout \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp"
 ```
 
-### Respons sukses
-
-Status: `200 OK`
+**Respons sukses: 200 OK**
 
 ```json
 {
+  "success": true,
+  "message": "Logout berhasil",
+  "data": null
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Token tidak dikirim, salah, atau sudah dihapus | "Unauthenticated" | Login ulang dan gunakan token terbaru |
+
+---
+
+### 3.4 Profil Pengguna
+
+**GET** `/api/user`
+
+**Fungsi:** mengambil data pengguna yang sedang login.
+
+**Akses:** wajib login (siswa dan guru).
+
+**Input:** header `Authorization`. Tanpa body dan tanpa parameter.
+
+**Contoh request:**
+
+```bash
+curl http://localhost:8000/api/user \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp"
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Data pengguna berhasil diambil",
   "data": {
     "id": 1,
-    "title": "Pengumuman Laboratorium Terbaru",
-    "content": "Laboratorium dibuka kembali mulai Senin.",
-    "slug": "pengumuman-laboratorium-terbaru",
-    "status": 1,
-    "created_at": "2026-11-30T12:21:09.000000Z",
-    "updated_at": "2026-11-30T12:30:00.000000Z"
-  },
-  "message": "Post diperbarui.",
-  "success": true
+    "name": "Andi Pratama",
+    "email": "andi@mail.com",
+    "role": "siswa",
+    "kelas_id": 1
+  }
 }
 ```
 
-### Respons gagal
+**Respons gagal:**
 
-- `422 Unprocessable Entity`: salah satu field tidak memenuhi aturan validasi. Perbaiki `title`, `content`, atau `status`.
-- `404 Not Found`: ID postingan tidak ditemukan.
-- `401 Unauthorized`: token tidak dikirim atau tidak valid.
-
----
-
-## 5.5 Menghapus Postingan
-
-## `DELETE /api/posts/{post}`
-
-Menghapus satu postingan berdasarkan ID.
-
-### Akses
-
-- Autentikasi: wajib
-- Parameter path:
-
-| Parameter | Tipe | Keterangan |
-|---|---|---|
-| `post` | integer | ID postingan |
-
-### Contoh request
-
-```http
-DELETE http://localhost:8000/api/posts/1
-Accept: application/json
-Authorization: Bearer 2|contohPlainTextToken
-```
-
-### Respons sukses
-
-Status: `200 OK`
-
-```json
-{
-  "data": [],
-  "message": "Post dihapus.",
-  "success": true
-}
-```
-
-### Respons gagal
-
-- `404 Not Found`: postingan tidak ditemukan.
-- `401 Unauthorized`: token tidak dikirim atau tidak valid.
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Token tidak valid atau tidak ada | "Unauthenticated" | Login ulang dan sertakan header `Authorization` |
 
 ---
 
-# 6. Permintaan Alat
+## 4. Nilai Siswa
 
-File [routes/integrasi04.php](routes/integrasi04.php) berisi lima endpoint permintaan alat beserta controller, resource, policy, model, dan migration. Namun pada konfigurasi `route:list` saat ini, file tersebut **belum dimuat** oleh [bootstrap/app.php](bootstrap/app.php), sehingga endpoint berikut belum terdaftar dan belum dapat dipanggil melalui HTTP.
+Seluruh endpoint pada bagian ini hanya dapat diakses role **siswa**, dan hanya untuk data milik sendiri. Role guru akan menerima 403.
 
-Setelah route dimuat, endpoint yang tersedia akan menjadi berikut.
+### 4.1 Daftar Nilai
 
-## `GET /api/permintaan`
+**GET** `/api/scores`
 
-Menampilkan permintaan milik pengguna yang sedang login saja.
+**Fungsi:** mengambil riwayat nilai milik siswa yang login.
 
-- Autentikasi: Sanctum bearer token
-- Parameter: tidak ada
-- Sukses: `200 OK`, contoh respons:
+**Contoh request:**
+
+```bash
+curl http://localhost:8000/api/scores \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp"
+```
+
+**Respons sukses: 200 OK**
 
 ```json
 {
+  "success": true,
+  "message": "Daftar nilai berhasil diambil",
   "data": [
     {
-      "id": 1,
-      "nama_alat": "Kamera laboratorium",
-      "keperluan": "Dokumentasi proyek multimedia kelompok",
-      "tanggal_pinjam": "2026-10-26"
+      "id": 10,
+      "user_id": 1,
+      "math_score": 72,
+      "reading_score": 85,
+      "writing_score": 88,
+      "created_at": "2026-11-02T10:15:00Z"
     }
   ]
 }
 ```
 
-## `POST /api/permintaan`
+Jika belum ada nilai, `data` berupa array kosong `[]`.
 
-Membuat permintaan alat milik pengguna yang login.
+**Respons gagal:**
 
-| Field | Tipe | Wajib | Aturan |
-|---|---|---:|---|
-| `nama_alat` | string | Ya | Maksimal 100 karakter |
-| `keperluan` | string | Ya | Minimal 10 dan maksimal 500 karakter |
-| `tanggal_pinjam` | string | Ya | Format kalender `Y-m-d`, contohnya `2026-10-26` |
-| `user_id` | - | Tidak boleh ada | Field ini ditolak jika dikirim, termasuk bernilai kosong atau `null` |
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Role bukan siswa | "Akses ditolak. Endpoint ini khusus siswa" | Login menggunakan akun siswa |
 
-Contoh request:
+---
 
-```http
-POST http://localhost:8000/api/permintaan
-Accept: application/json
-Content-Type: application/json
-Authorization: Bearer 2|contohPlainTextToken
+### 4.2 Tambah Nilai
 
-{
-  "nama_alat": "Kamera laboratorium",
-  "keperluan": "Dokumentasi proyek multimedia kelompok",
-  "tanggal_pinjam": "2026-10-26"
-}
+**POST** `/api/scores`
+
+**Fungsi:** menyimpan nilai Matematika, Membaca, dan Menulis milik siswa.
+
+**Input (body JSON):**
+
+| Field | Tipe | Wajib | Aturan validasi |
+|---|---|---|---|
+| `math_score` | integer | Ya | Bilangan bulat, 0 sampai 100 |
+| `reading_score` | integer | Ya | Bilangan bulat, 0 sampai 100 |
+| `writing_score` | integer | Ya | Bilangan bulat, 0 sampai 100 |
+
+**Contoh request:**
+
+```bash
+curl -X POST http://localhost:8000/api/scores \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp" \
+  -d '{
+    "math_score": 72,
+    "reading_score": 85,
+    "writing_score": 88
+  }'
 ```
 
-Sukses: `201 Created`
+**Respons sukses: 201 Created**
 
 ```json
 {
+  "success": true,
+  "message": "Nilai berhasil disimpan",
   "data": {
-    "id": 1,
-    "nama_alat": "Kamera laboratorium",
-    "keperluan": "Dokumentasi proyek multimedia kelompok",
-    "tanggal_pinjam": "2026-10-26"
+    "id": 10,
+    "user_id": 1,
+    "math_score": 72,
+    "reading_score": 85,
+    "writing_score": 88,
+    "created_at": "2026-11-02T10:15:00Z"
   }
 }
 ```
 
-Gagal:
+**Respons gagal:**
 
-- `401 Unauthorized`: tanpa atau dengan token tidak valid.
-- `422 Unprocessable Entity`: field wajib tidak ada, `nama_alat` lebih dari 100 karakter, `keperluan` kurang dari 10 atau lebih dari 500 karakter, `tanggal_pinjam` bukan format `Y-m-d`/tanggal kalender yang tidak valid, atau `user_id` dikirim.
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Role bukan siswa | "Akses ditolak. Endpoint ini khusus siswa" | Gunakan akun siswa |
+| 422 | Field kosong, bukan bilangan bulat, atau di luar 0 sampai 100 | "Validasi gagal" dengan `errors.math_score` dan sejenisnya | Isi ketiga nilai dengan bilangan bulat 0 sampai 100 |
 
-## `GET /api/permintaan/{permintaan}`
+Contoh body gagal (422):
 
-Melihat detail permintaan milik pengguna yang login.
-
-Parameter path: `permintaan` = ID permintaan.
-
-- Sukses: `200 OK`, format respons sama dengan objek pada `POST`.
-- `403 Forbidden`: permintaan dimiliki pengguna lain. Gunakan permintaan milik akun token saat ini.
-- `404 Not Found`: ID tidak ditemukan.
-- `401 Unauthorized`: token tidak dikirim atau tidak valid.
-
-## `PATCH /api/permintaan/{permintaan}`
-
-Memperbarui permintaan milik pengguna yang login. Field bersifat opsional saat pembaruan, tetapi setiap field yang dikirim harus mengikuti aturan validasi yang sama.
-
-Contoh request:
-
-```http
-PATCH http://localhost:8000/api/permintaan/1
-Accept: application/json
-Content-Type: application/json
-Authorization: Bearer 2|contohPlainTextToken
-
+```json
 {
-  "nama_alat": "Tripod laboratorium"
+  "success": false,
+  "message": "Validasi gagal",
+  "errors": {
+    "math_score": ["Nilai matematika harus antara 0 sampai 100"]
+  }
 }
 ```
 
-Sukses: `200 OK`, dengan objek `data` permintaan yang sudah diperbarui.
+---
 
-Gagal:
+### 4.3 Detail Nilai
 
-- `403 Forbidden`: permintaan dimiliki pengguna lain.
-- `422 Unprocessable Entity`: field bernilai `null`, `user_id` dikirim, tanggal tidak valid, atau nilai lain melanggar aturan.
-- `404 Not Found`: ID tidak ditemukan.
-- `401 Unauthorized`: token tidak dikirim atau tidak valid.
+**GET** `/api/scores/{id}`
 
-## `DELETE /api/permintaan/{permintaan}`
+**Fungsi:** mengambil satu data nilai.
 
-Menghapus permintaan milik pengguna yang login.
+**Parameter path:**
 
-Contoh request:
+| Parameter | Tipe | Keterangan |
+|---|---|---|
+| `id` | integer | ID data nilai |
 
-```http
-DELETE http://localhost:8000/api/permintaan/1
-Accept: application/json
-Authorization: Bearer 2|contohPlainTextToken
+**Contoh request:**
+
+```bash
+curl http://localhost:8000/api/scores/10 \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp"
 ```
 
-- Sukses: `204 No Content`, tanpa body.
-- `403 Forbidden`: permintaan dimiliki pengguna lain.
-- `404 Not Found`: ID tidak ditemukan.
-- `401 Unauthorized`: token tidak dikirim atau tidak valid.
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Detail nilai berhasil diambil",
+  "data": {
+    "id": 10,
+    "user_id": 1,
+    "math_score": 72,
+    "reading_score": 85,
+    "writing_score": 88,
+    "created_at": "2026-11-02T10:15:00Z"
+  }
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Data milik siswa lain atau role bukan siswa | "Anda tidak memiliki akses ke data ini" | Gunakan ID milik akun sendiri |
+| 404 | ID tidak ada | "Data nilai tidak ditemukan" | Periksa ID melalui `GET /api/scores` |
 
 ---
 
-# Ringkasan HTTP Error Umum
+### 4.4 Perbarui Nilai
 
-| Status | Arti | Tindakan |
-|---:|---|---|
-| `401 Unauthorized` | Bearer token tidak ada atau tidak diterima | Jalankan login/register dan kirim token pada `Authorization` |
-| `403 Forbidden` | Akun terautentikasi tidak memiliki izin | Gunakan akun pemilik resource atau minta otorisasi |
-| `404 Not Found` | Route atau resource tidak ditemukan | Periksa method dan ID pada URL |
-| `422 Unprocessable Entity` | Body tidak lolos validasi | Perbaiki field yang tercantum di objek `errors` |
+**PUT** `/api/scores/{id}`
+
+**Fungsi:** memperbarui data nilai milik sendiri.
+
+**Parameter path:** `id` (integer, ID data nilai).
+
+**Input (body JSON):** sama dengan tambah nilai (`math_score`, `reading_score`, `writing_score`, seluruhnya wajib, bilangan bulat 0 sampai 100).
+
+**Contoh request:**
+
+```bash
+curl -X PUT http://localhost:8000/api/scores/10 \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp" \
+  -d '{
+    "math_score": 78,
+    "reading_score": 85,
+    "writing_score": 88
+  }'
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Nilai berhasil diperbarui",
+  "data": {
+    "id": 10,
+    "user_id": 1,
+    "math_score": 78,
+    "reading_score": 85,
+    "writing_score": 88,
+    "created_at": "2026-11-02T10:15:00Z"
+  }
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Data milik siswa lain atau role bukan siswa | "Anda tidak memiliki akses ke data ini" | Gunakan ID milik akun sendiri |
+| 404 | ID tidak ada | "Data nilai tidak ditemukan" | Periksa ID yang digunakan |
+| 422 | Validasi nilai gagal | "Validasi gagal" | Isi nilai dengan bilangan bulat 0 sampai 100 |
+
+---
+
+### 4.5 Hapus Nilai
+
+**DELETE** `/api/scores/{id}`
+
+**Fungsi:** menghapus data nilai milik sendiri.
+
+**Parameter path:** `id` (integer, ID data nilai).
+
+**Contoh request:**
+
+```bash
+curl -X DELETE http://localhost:8000/api/scores/10 \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp"
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Nilai berhasil dihapus",
+  "data": null
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Data milik siswa lain atau role bukan siswa | "Anda tidak memiliki akses ke data ini" | Gunakan ID milik akun sendiri |
+| 404 | ID tidak ada | "Data nilai tidak ditemukan" | Periksa ID yang digunakan |
+
+---
+
+## 5. Prediksi (Analisis Profil Belajar)
+
+Seluruh endpoint pada bagian ini hanya dapat diakses role **siswa**, dan hanya untuk data milik sendiri.
+
+### 5.1 Buat Analisis
+
+**POST** `/api/predictions`
+
+**Fungsi:** mengirim nilai ke komponen Machine Learning (K-Means) untuk menentukan tipe belajar (Analitis, Verbal, atau Seimbang), menentukan fokus belajar dari nilai terendah, mengambil saran belajar, lalu menyimpan hasilnya.
+
+**Input (body JSON):**
+
+| Field | Tipe | Wajib | Aturan validasi |
+|---|---|---|---|
+| `score_id` | integer | Ya | Wajib diisi, berupa angka, dan harus ada di data nilai milik pengguna yang login |
+
+**Contoh request:**
+
+```bash
+curl -X POST http://localhost:8000/api/predictions \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp" \
+  -d '{
+    "score_id": 10
+  }'
+```
+
+**Respons sukses: 201 Created**
+
+```json
+{
+  "success": true,
+  "message": "Analisis profil belajar berhasil",
+  "data": {
+    "id": 5,
+    "score_id": 10,
+    "learning_type": "Verbal",
+    "focus_subject": "Matematika",
+    "recommendation": "Perbanyak latihan soal secara bertahap dan ulangi konsep dasar hitungan setiap hari.",
+    "created_at": "2026-11-02T10:16:00Z"
+  }
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | `score_id` milik pengguna lain atau role bukan siswa | "Anda tidak memiliki akses ke data ini" | Gunakan `score_id` milik akun sendiri |
+| 404 | `score_id` tidak ditemukan | "Data nilai tidak ditemukan" | Periksa ID melalui `GET /api/scores` |
+| 422 | `score_id` kosong atau bukan angka | "Validasi gagal" | Kirim `score_id` berupa angka |
+| 503 | Layanan ML tidak dapat dihubungi | "Layanan Machine Learning tidak tersedia" | Coba lagi beberapa saat, atau hubungi pengelola sistem |
+
+---
+
+### 5.2 Riwayat Analisis
+
+**GET** `/api/predictions`
+
+**Fungsi:** mengambil seluruh riwayat hasil analisis milik siswa yang login.
+
+**Contoh request:**
+
+```bash
+curl http://localhost:8000/api/predictions \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp"
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Riwayat analisis berhasil diambil",
+  "data": [
+    {
+      "id": 5,
+      "score_id": 10,
+      "learning_type": "Verbal",
+      "focus_subject": "Matematika",
+      "recommendation": "Perbanyak latihan soal secara bertahap dan ulangi konsep dasar hitungan setiap hari.",
+      "created_at": "2026-11-02T10:16:00Z"
+    }
+  ]
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Role bukan siswa | "Akses ditolak. Endpoint ini khusus siswa" | Gunakan akun siswa |
+
+---
+
+### 5.3 Detail Analisis
+
+**GET** `/api/predictions/{id}`
+
+**Fungsi:** mengambil satu hasil analisis.
+
+**Parameter path:** `id` (integer, ID hasil analisis).
+
+**Contoh request:**
+
+```bash
+curl http://localhost:8000/api/predictions/5 \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp"
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Detail analisis berhasil diambil",
+  "data": {
+    "id": 5,
+    "score_id": 10,
+    "learning_type": "Verbal",
+    "focus_subject": "Matematika",
+    "recommendation": "Perbanyak latihan soal secara bertahap dan ulangi konsep dasar hitungan setiap hari.",
+    "created_at": "2026-11-02T10:16:00Z"
+  }
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Hasil milik siswa lain atau role bukan siswa | "Anda tidak memiliki akses ke data ini" | Gunakan ID milik akun sendiri |
+| 404 | ID tidak ada | "Data analisis tidak ditemukan" | Periksa ID melalui `GET /api/predictions` |
+
+---
+
+## 6. Saran Belajar
+
+### 6.1 Daftar Saran
+
+**GET** `/api/recommendations`
+
+**Fungsi:** mengambil data saran belajar per mata pelajaran dan tipe belajar.
+
+**Akses:** wajib login (siswa dan guru, hanya baca).
+
+**Contoh request:**
+
+```bash
+curl http://localhost:8000/api/recommendations \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 1|AbCdEfGhIjKlMnOp"
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Daftar saran belajar berhasil diambil",
+  "data": [
+    {
+      "id": 1,
+      "mata_pelajaran": "Matematika",
+      "tipe_belajar": "Verbal",
+      "isi_saran": "Perbanyak latihan soal secara bertahap dan ulangi konsep dasar hitungan setiap hari."
+    }
+  ]
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+
+---
+
+## 7. Fitur Guru
+
+Seluruh endpoint pada bagian ini hanya dapat diakses role **guru**, dan hanya untuk kelas yang diampunya.
+
+### 7.1 Daftar Siswa Kelas
+
+**GET** `/api/teacher/students?class_id={class_id}`
+
+**Fungsi:** menampilkan daftar siswa di kelas guru beserta tipe belajar dan fokus belajar dari hasil analisis terakhir.
+
+**Parameter query:**
+
+| Parameter | Tipe | Wajib | Keterangan |
+|---|---|---|---|
+| `class_id` | integer | Ya | ID kelas yang diampu guru |
+
+**Contoh request:**
+
+```bash
+curl "http://localhost:8000/api/teacher/students?class_id=1" \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 2|QrStUvWxYzAbCdEf"
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Daftar siswa berhasil diambil",
+  "data": [
+    {
+      "id": 1,
+      "name": "Andi Pratama",
+      "learning_type": "Verbal",
+      "focus_subject": "Matematika"
+    },
+    {
+      "id": 2,
+      "name": "Budi Santoso",
+      "learning_type": null,
+      "focus_subject": null
+    }
+  ]
+}
+```
+
+Nilai `null` berarti siswa belum pernah melakukan analisis. Email dan nilai siswa tidak ditampilkan.
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Role bukan guru atau kelas bukan milik guru | "Akses ditolak" | Login sebagai guru dan gunakan `class_id` kelas yang diampu |
+| 404 | Kelas tidak ditemukan | "Kelas tidak ditemukan" | Periksa `class_id` |
+| 422 | `class_id` tidak dikirim | "Validasi gagal" | Tambahkan `?class_id=...` pada URL |
+
+---
+
+### 7.2 Ringkasan Kelas
+
+**GET** `/api/teacher/summary?class_id={class_id}`
+
+**Fungsi:** menampilkan jumlah siswa per tipe belajar dan per fokus belajar dalam satu kelas.
+
+**Parameter query:**
+
+| Parameter | Tipe | Wajib | Keterangan |
+|---|---|---|---|
+| `class_id` | integer | Ya | Harus kelas yang diampu guru tersebut |
+
+**Contoh request:**
+
+```bash
+curl "http://localhost:8000/api/teacher/summary?class_id=1" \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer 2|QrStUvWxYzAbCdEf"
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "success": true,
+  "message": "Ringkasan kelas berhasil diambil",
+  "data": {
+    "class_id": 1,
+    "total_students": 30,
+    "learning_types": {
+      "Analitis": 9,
+      "Verbal": 12,
+      "Seimbang": 9
+    },
+    "focus_subjects": {
+      "Matematika": 14,
+      "Membaca": 6,
+      "Menulis": 10
+    }
+  }
+}
+```
+
+**Respons gagal:**
+
+| Status | Pemicu | Pesan | Cara memperbaiki |
+|---|---|---|---|
+| 401 | Belum login | "Unauthenticated" | Sertakan token yang valid |
+| 403 | Role bukan guru atau kelas bukan milik guru | "Akses ditolak" | Login sebagai guru dan gunakan kelas yang diampu |
+| 404 | Kelas tidak ditemukan | "Kelas tidak ditemukan" | Periksa `class_id` |
+| 422 | `class_id` tidak dikirim | "Validasi gagal" | Tambahkan `?class_id=...` pada URL |
+
+---
+
+## 8. Endpoint Internal Machine Learning
+
+**POST** `{ML_URL}/predict`
+
+**Fungsi:** menerima tiga nilai siswa dan mengembalikan klaster K-Means beserta tipe belajar dan fokus belajar.
+
+**Akses:** internal. Hanya dipanggil oleh Laravel menggunakan kunci API internal. Tidak dipanggil langsung oleh aplikasi mobile dan bukan endpoint publik.
+
+**Input (body JSON):**
+
+| Field | Tipe | Wajib |
+|---|---|---|
+| `math_score` | integer | Ya |
+| `reading_score` | integer | Ya |
+| `writing_score` | integer | Ya |
+
+**Contoh request:**
+
+```bash
+curl -X POST {ML_URL}/predict \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Key: {INTERNAL_API_KEY}" \
+  -d '{"math_score": 72, "reading_score": 85, "writing_score": 88}'
+```
+
+**Respons sukses: 200 OK**
+
+```json
+{
+  "cluster": 1,
+  "learning_type": "Verbal",
+  "focus_subject": "Matematika"
+}
+```
+
+**Respons gagal:** jika layanan tidak dapat dihubungi atau gagal merespons, Laravel mengembalikan **503** ke klien dengan pesan "Layanan Machine Learning tidak tersedia".
+
+---
+
+## 9. Catatan Keamanan
+
+- Endpoint publik hanya `POST /api/register` dan `POST /api/login`. Endpoint lain dilindungi middleware `auth:sanctum`.
+- Pembatasan akses dilakukan dengan pengecekan role dan kepemilikan data. Akses yang tidak sesuai dijawab 403.
+- Data yang tidak pernah ditampilkan pada respons: password (disimpan dalam bentuk hash), `remember_token`, token akses (kecuali pada respons login), data pribadi pengguna lain, kunci API internal, dan alamat layanan ML.
+- Seluruh komunikasi pada lingkungan produksi menggunakan HTTPS.
+- Seluruh masukan divalidasi di sisi server, dan login dibatasi rate limiting.
+- Hasil analisis bersifat kecenderungan berdasarkan pola nilai, bukan diagnosis gaya belajar.
