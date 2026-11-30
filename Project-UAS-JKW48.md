@@ -1,1 +1,0 @@
-Project UAS Prima, Evelyn, dan Jesen
